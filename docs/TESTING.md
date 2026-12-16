@@ -23,7 +23,7 @@ python3 -B tests/fetch.py "$work"
 
 脚本通过 GHCR Registry API 取固定版本的 OCI 索引，比较原始内容摘要并检查 Linux amd64/arm64，再用固定 GitHub Release ZIP 摘要校验本机 Dashboard，调用项目的 Agent 下载校验逻辑。只在此步成功且目录由自己独占时继续。若临时目录禁止执行，改用支持执行的私有空目录。不要传入其他来源的文件。
 
-通过虚拟机控制台断开并移除外部网卡，保持 `lo` 启用。同一普通用户在原终端运行以下命令。不要在远程生产宿主上更改网络或执行测试。
+通过虚拟机控制台断开并移除外部网卡，保持 `lo` 启用。同一普通用户在原终端运行以下命令。也可在支持用户与网络命名空间的测试环境中，仅在独立命名空间内启用 `lo`，再以普通用户运行。不要在远程生产宿主上更改网络或执行测试。
 
 ```bash
 python3 -B tests/live.py "$work"
@@ -38,6 +38,6 @@ python3 -B tests/live.py "$work"
 - [Dashboard v2.12.1](https://github.com/nezhahq/nezha/releases/tag/v2.12.1)（`7c97c3526e06da828837ec81884092b3ee8fa94e`）与 [Agent v2.5.2](https://github.com/nezhahq/agent/releases/tag/v2.5.2)（`705c1bbe9c22367cd4d03741fc4b53b286896a36`）由 GitHub 最新正式 Release 和 tag 核对。Agent v2.5.1 的核心源码与本次版本对照一致，另有工作流和依赖变化。
 - [官方发布任务](https://github.com/nezhahq/nezha/actions/runs/49078467499/job/150969072509)成功，日志确认推送 `ghcr.io/nezhahq/nezha:v2.12.1`，索引 `sha256:61cef9a5fe0f70dac56c60e101c70ecfb64b2960213df4e08df83255755fcb1f`。构建平台为 linux/amd64、linux/arm64、linux/s390x。独立联网核验的 GHCR 索引与此相符。项目仅支持前两者。
 - Agent 官方 Release API 中 amd64 ZIP 摘要为 `a8a515911cdd7ac5ee17478bcb72532d5a77ad732755c7cf9dca590d1c4636bd`，arm64 为 `97774fb79288445e4d4b7d4ffd984b699df9c70ad4cb558710333a8b89be5096`。官方校验清单为 [checksums.txt](https://github.com/nezhahq/agent/releases/download/v2.5.2/checksums.txt)。
-- 本工作区已通过 Bash 语法检查、Compose v5.8.1 的配置解析、Caddy 2.6.2 的站点验证和 11 项离线测试。未安装 ShellCheck。systemd 校验在创建套接字时被拒绝（SO_PASSCRED）。联网准备阶段 DNS 不可用，联调在创建回环套接字时收到 EPERM。GitHub 只读接口可查源码、文档、Release 元数据和任务日志，不能代替二进制执行。
-- 本次协作的独立测试记录（非本仓库脚本全链路）确认 amd64 Dashboard HTTP 200、YAML 覆盖环境、Agent ZIP 官方清单校验、直连与临时 Caddy TLS/HTTP2 到 h2c 注册。该次 Agent 测试仅对临时自签证书关闭验证，未验证生产 TLS。WebSocket 同源 101、拒绝跨站 Origin。只读 PAT 完成 initialize、tools/list（10 个工具）、meta.whoami 和 server.list，拒绝 server.exec。另发现裸 JWT 更新 profile 返回 CSRF 403，已据源码加入双提交并做响应替身回归。
-- 未据此认定完整首装、systemd、正式镜像启动、arm64 执行、真实 TSDB 冷恢复、Telegram 投递、OpenClaw Gateway 实连或 1 核 1 GB 负载测试通过。
+- Bash 语法、ShellCheck 0.10.0、Compose v5.8.1 配置、Caddy 2.6.2 站点验证和 13 项离线测试均通过。
+- `tests/fetch.py` 和 `tests/live.py` 已在 amd64 实际运行。使用官方发行包和仅回环的独立网络命名空间验证 Dashboard 启动、CSRF 改密、Caddy HTTP/WebSocket/gRPC 转发、MCP 只读和服务器范围、监控模式拒绝命令与文件操作、显式运维模式、UUID 保留、TSDB 写入与冷恢复。恢复后原 PAT 和历史可用，旧 YAML 仍优先。独立测试另确认 SQLite `integrity_check`、TLS 到 Caddy 再走 h2c、同源 WebSocket 101 和拒绝外站 Origin。Agent 的 TLS 测试仅对临时证书关闭校验，WebSocket 测试使用客户端临时信任，未验证生产证书。两种架构的官方 Agent ZIP 均校验通过。
+- 本会话无 Docker 守护进程权限，未运行镜像内完整安装流程。systemd 实际安装、arm64 执行、Telegram 投递、OpenClaw Gateway 实连和 1 核 1 GB 负载测试未执行。未访问生产服务器。
