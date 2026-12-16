@@ -87,4 +87,4 @@ Docker Compose、宿主 Caddy、Bash、Python 3.9+ 标准库、systemd。SQLite 
 
 ### 项目约定
 
-配置来源与上游行为的冲突见 `docs/COMPLIANCE.md`，未获批准的例外不生效。未经授权不上线。
+所有者已批准仅本项目例外：官方 Dashboard 可以生成和维护 `data/config.yaml` 及数据库内的应用设置，范围见 `docs/COMPLIANCE.md`。该例外不修改 ops，不适用于其他项目。未经授权不上线。

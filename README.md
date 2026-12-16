@@ -4,11 +4,11 @@
 
 给 Debian / Ubuntu 主机部署[哪吒监控](https://github.com/nezhahq/nezha)。Dashboard 使用官方 v2.12.1 镜像及内置前端、SQLite、历史存储和 MCP。节点使用官方 [Agent](https://github.com/nezhahq/agent) v2.5.2，由 systemd 管理。支持 Linux amd64 和 arm64。
 
-**上线前待决定**：官方 Dashboard 会保存配置到 YAML，后续启动可能覆盖环境变量。严格要求所有配置只来自 `.env` 时，应暂停上线。详见[合规清单](docs/COMPLIANCE.md)。
+**本项目的配置例外**：官方 Dashboard 会保存配置到 YAML，后续启动时其中的值可能覆盖环境变量。该例外仅适用于本项目，详见[合规清单](docs/COMPLIANCE.md)。
 
 ## 本地运行
 
-待审版本暂停 Dashboard 初装和站点发布。现在可按下节运行隔离测试。例外获批后，在没有同名 Compose 项目和已发布站点的独立测试机上准备 Git、Python 3.9+、Docker Engine 和 Compose 插件，再在仓库根目录运行以下命令。首次启动只绑定回环。
+在没有同名 Compose 项目和已发布站点的独立测试机上准备 Git、Python 3.9+、Docker Engine 和 Compose 插件，在仓库根目录运行以下命令。首次启动只绑定回环。
 
 ```bash
 bash scripts/install.sh

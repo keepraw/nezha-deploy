@@ -38,6 +38,6 @@ python3 -B tests/live.py "$work"
 - [Dashboard v2.12.1](https://github.com/nezhahq/nezha/releases/tag/v2.12.1)（`7c97c3526e06da828837ec81884092b3ee8fa94e`）与 [Agent v2.5.2](https://github.com/nezhahq/agent/releases/tag/v2.5.2)（`705c1bbe9c22367cd4d03741fc4b53b286896a36`）由 GitHub 最新正式 Release 和 tag 核对。Agent v2.5.1 的核心源码与本次版本对照一致，另有工作流和依赖变化。
 - [官方发布任务](https://github.com/nezhahq/nezha/actions/runs/49078467499/job/150969072509)成功，日志确认推送 `ghcr.io/nezhahq/nezha:v2.12.1`，索引 `sha256:61cef9a5fe0f70dac56c60e101c70ecfb64b2960213df4e08df83255755fcb1f`。构建平台为 linux/amd64、linux/arm64、linux/s390x。独立联网核验的 GHCR 索引与此相符。项目仅支持前两者。
 - Agent 官方 Release API 中 amd64 ZIP 摘要为 `a8a515911cdd7ac5ee17478bcb72532d5a77ad732755c7cf9dca590d1c4636bd`，arm64 为 `97774fb79288445e4d4b7d4ffd984b699df9c70ad4cb558710333a8b89be5096`。官方校验清单为 [checksums.txt](https://github.com/nezhahq/agent/releases/download/v2.5.2/checksums.txt)。
-- Bash 语法、ShellCheck 0.10.0、Compose v5.8.1 配置、Caddy 2.6.2 站点验证和 13 项离线测试均通过。
+- Bash 语法、ShellCheck 0.10.0、Compose v5.8.1 配置、Caddy 2.6.2 站点验证和 12 项离线测试均通过。
 - `tests/fetch.py` 和 `tests/live.py` 已在 amd64 实际运行。使用官方发行包和仅回环的独立网络命名空间验证 Dashboard 启动、CSRF 改密、Caddy HTTP/WebSocket/gRPC 转发、MCP 只读和服务器范围、监控模式拒绝命令与文件操作、显式运维模式、UUID 保留、TSDB 写入与冷恢复。恢复后原 PAT 和历史可用，旧 YAML 仍优先。独立测试另确认 SQLite `integrity_check`、TLS 到 Caddy 再走 h2c、同源 WebSocket 101 和拒绝外站 Origin。Agent 的 TLS 测试仅对临时证书关闭校验，WebSocket 测试使用客户端临时信任，未验证生产证书。两种架构的官方 Agent ZIP 均校验通过。
 - 本会话无 Docker 守护进程权限，未运行镜像内完整安装流程。systemd 实际安装、arm64 执行、Telegram 投递、OpenClaw Gateway 实连和 1 核 1 GB 负载测试未执行。未访问生产服务器。

@@ -1,6 +1,6 @@
 # 部署
 
-按 [keepraw/ops 部署规范](https://github.com/keepraw/ops/blob/main/DEPLOY-STANDARD.md)设计。第 5 节的配置来源要求有冲突，见下文及[合规清单](docs/COMPLIANCE.md)。未获例外授权前只做隔离验证。
+按 [keepraw/ops 部署规范](https://github.com/keepraw/ops/blob/main/DEPLOY-STANDARD.md)设计。管理员已同意仅对本项目的上游 YAML 配置行为作例外，范围见下文及[合规清单](docs/COMPLIANCE.md)。
 
 ## 基本信息
 
@@ -18,11 +18,11 @@
 
 **配置决策**。Dashboard v2.12.1 先读 `NZ_*`，再合并 `data/config.yaml`。新库没有 `agent_secret_key` 时上游会生成并保存整份配置。后台更改、MCP 开关及保留策略也可能写回。重启时已有文件中的同名值可能优先，修改 `.env` 后重建仍不能保证生效。非空 `NZ_JWTSECRETKEY` 是明确的例外，最终优先且不随常规保存落盘，需自行轮换。**不能宣称完全符合 ops 的单一配置源要求。**
 
-最小可行方案是由所有者批准此项目允许官方应用维护 YAML 和数据库内设置，部署参数、站点生成和 JWT 仍从 `.env` 获取，配置与状态一起备份。若不允许，等待上游提供环境优先且禁用配置持久化的官方模式，再验证发版。禁止启动时覆盖、定时同步、删除或只读挂载现有 YAML 来掩盖冲突。换域名要分别核对后台面板域名、Agent 对接地址、节点 `NZ_SERVER` 和 `.env`，重建容器并重新生成站点。不要仅改一处。
+本项目允许官方应用维护 YAML 和数据库内设置，部署参数、站点生成和 JWT 仍从 `.env` 获取，配置与状态一起备份。该例外不修改 ops，也不适用于其他项目。禁止启动时覆盖、定时同步、删除或只读挂载现有 YAML。换域名要分别核对后台面板域名、Agent 对接地址、节点 `NZ_SERVER` 和 `.env`，重建容器并重新生成站点。不要仅改一处。
 
 ## 首次部署
 
-等所有者批准配置例外、实现合入 `main` 后，从有私库读取权限的终端执行以下命令。待审版本的初始化和站点命令会退出，不应跳过它们直接启动 Compose。新 VPS 按 [ops 初始化指南](https://github.com/keepraw/ops#初始化服务器)安装 Docker 和宿主 Caddy。已有服务器先核对主配置导入 `sites/*.caddy`、站点目录存在、8160 空闲且没有同名项目或旧入口。准备 Git、Python 3.9+、curl、CA 证书。部署命令在受信任的 root 终端执行。
+从有私库读取权限的终端执行以下命令。新 VPS 按 [ops 初始化指南](https://github.com/keepraw/ops#初始化服务器)安装 Docker 和宿主 Caddy。已有服务器先核对主配置导入 `sites/*.caddy`、站点目录存在、8160 空闲且没有同名项目或旧入口。准备 Git、Python 3.9+、curl、CA 证书。部署命令在受信任的 root 终端执行。
 
 ```bash
 git clone https://github.com/keepraw/nezha-deploy.git /opt/nezha-deploy

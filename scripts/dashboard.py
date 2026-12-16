@@ -16,9 +16,9 @@ import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = Path("/etc/caddy/sites/nezha-deploy.caddy")
+MAIN = Path("/etc/caddy/Caddyfile")
+SITE_MARKER = "# Managed by nezha-deploy\n"
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-# Await the project owner's decision on the upstream configuration exception.
-YAML_EXCEPTION_APPROVED = False
 
 
 def domain(value):
@@ -58,7 +58,7 @@ def site_config(env):
         settings.get(k) != "nz-realip" for k in ("NZ_WEBREALIPHEADER", "NZ_AGENTREALIPHEADER")
     ):
         raise SystemExit("请核对 Agent 入口和两个真实 IP 请求头。")
-    return f"""{host} {{
+    return f"""{SITE_MARKER}{host} {{
 	@grpc path /proto.NezhaService/*
 	reverse_proxy @grpc h2c://127.0.0.1:8160 {{
 		header_up nz-realip {{remote_host}}
@@ -74,9 +74,16 @@ def site_config(env):
 
 
 def publish(config):
+    if not MAIN.is_file() or MAIN.is_symlink() or SITE.parent.is_symlink():
+        raise SystemExit("Caddy 主配置或站点目录异常，请先核对 ops 初始化。")
+    lines = [s.strip() for s in MAIN.read_text().splitlines() if s.strip() and not s.lstrip().startswith("#")]
+    if lines != ["import sites/*.caddy"]:
+        raise SystemExit("Caddy 主配置不符合 ops 规范，拒绝修改站点。")
     if SITE.is_symlink():
         raise SystemExit("站点路径不能是符号链接。")
     previous = SITE.read_bytes() if SITE.exists() else None
+    if previous is not None and not previous.startswith(SITE_MARKER.encode()):
+        raise SystemExit("同名站点不由本项目管理，拒绝覆盖。")
 
     def replace(content):
         with tempfile.NamedTemporaryFile(dir=SITE.parent, delete=False) as tmp:
@@ -88,14 +95,22 @@ def publish(config):
             Path(tmp.name).unlink(missing_ok=True)
 
     replace(config.encode())
+    reloading = False
     try:
         subprocess.run(["caddy", "validate", "--config", "/etc/caddy/Caddyfile"], check=True)
+        reloading = True
         subprocess.run(["systemctl", "reload", "caddy"], check=True)
     except BaseException:
         if previous is None:
             SITE.unlink()
         else:
             replace(previous)
+        if reloading:
+            try:
+                subprocess.run(["caddy", "validate", "--config", "/etc/caddy/Caddyfile"], check=True)
+                subprocess.run(["systemctl", "reload", "caddy"], check=True)
+            except subprocess.CalledProcessError:
+                print("原站点文件已恢复，但 Caddy 回退重载失败；请检查实际运行配置。", file=sys.stderr)
         raise
 
 
@@ -163,8 +178,6 @@ def password():
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:] in (["init"], ["site"]) and not YAML_EXCEPTION_APPROVED:
-        raise SystemExit("Dashboard 配置来源例外仍待所有者批准，暂不开放安装和站点发布。见 docs/COMPLIANCE.md。")
     if sys.argv[1:] == ["init"]:
         init(ROOT)
     elif sys.argv[1:] == ["password"]:
@@ -177,7 +190,7 @@ if __name__ == "__main__":
         name = input("初始管理员用户名 [admin]: ").strip() or "admin"
         session = verify_admin(name, getpass.getpass("当前管理员密码: "))
         active = request("setting", token=session)["config"]
-        host = config.split()[0]
+        host = next(line.split()[0] for line in config.splitlines() if line and not line.startswith("#"))
         expected = {"dashboard_host": host, "install_host": host + ":443", "tls": True,
                     "web_real_ip_header": "nz-realip", "agent_real_ip_header": "nz-realip"}
         if any(active.get(key) != value for key, value in expected.items()):

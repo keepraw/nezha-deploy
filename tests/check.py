@@ -57,14 +57,6 @@ class Check(unittest.TestCase):
             self.init()
         self.assertFalse(self.env.exists())
 
-    def test_dashboard_exception_gate(self):
-        for action in ("init", "site"):
-            result = subprocess.run([sys.executable, str(ROOT / "scripts/dashboard.py"), action],
-                                    cwd=self.root, capture_output=True, text=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("配置来源例外仍待", result.stderr)
-        self.assertFalse(self.env.exists())
-
     def test_reject_injection(self):
         for name in ("a.test:80", "https://x.org", "*.example.com", "a.org {", "a.org\nb.org", "a..org"):
             with self.assertRaises(SystemExit):
@@ -138,13 +130,26 @@ class Check(unittest.TestCase):
         site = self.root / "sites/nezha-deploy.caddy"
         (self.root / "Caddyfile").write_text("import sites/*.caddy\n")
         config = dash.site_config(self.env)
-        with patch.object(dash, "SITE", site), patch.object(subprocess, "run") as run:
+        with patch.object(dash, "SITE", site), patch.object(dash, "MAIN", self.root / "Caddyfile"), \
+                patch.object(subprocess, "run") as run:
+            site.write_text("# another project\n")
+            with self.assertRaises(SystemExit):
+                dash.publish(config)
+            self.assertEqual(site.read_text(), "# another project\n")
+            site.unlink()
             dash.publish(config)
             self.assertEqual([c.args[0][1] for c in run.call_args_list], ["validate", "reload"])
             run.side_effect = subprocess.CalledProcessError(1, "validate")
             with self.assertRaises(subprocess.CalledProcessError):
                 dash.publish("bad config")
             self.assertEqual(site.read_text(), config)
+            run.reset_mock()
+            run.side_effect = [None, subprocess.CalledProcessError(1, "reload"), None, None]
+            with self.assertRaises(subprocess.CalledProcessError):
+                dash.publish(config)
+            self.assertEqual(site.read_text(), config)
+            self.assertEqual([c.args[0][1] for c in run.call_args_list],
+                             ["validate", "reload", "validate", "reload"])
         self.run_tool("caddy", "validate", "--config", "Caddyfile")
         spec = json.loads(self.run_tool("caddy", "adapt", "--config", "Caddyfile"))
         server, = spec["apps"]["http"]["servers"].values()
