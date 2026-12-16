@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+__pycache__/
+*.pyc
+.*-reference

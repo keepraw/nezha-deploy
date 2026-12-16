@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""首次初始化、在回环地址改默认密码、从 .env 生成宿主站点。"""
+import getpass
+import http.client
+from http.cookies import SimpleCookie
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import warnings
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = Path("/etc/caddy/sites/nezha-deploy.caddy")
+MAIN = Path("/etc/caddy/Caddyfile")
+SITE_MARKER = "# Managed by nezha-deploy\n"
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+
+
+def domain(value):
+    if len(value) > 253 or not re.fullmatch(rf"(?:{LABEL}\.)+[a-z]{{2,63}}", value):
+        raise SystemExit("请使用小写的完整域名，不带协议、端口或路径。")
+    return value
+
+
+def init(root):
+    env, data = root / ".env", root / "data"
+    if env.exists() or env.is_symlink() or data.is_symlink() or (data.exists() and any(data.iterdir())):
+        raise SystemExit("已有 .env 或数据，拒绝重新初始化。请按升级或恢复步骤处理。")
+    host = domain(input("Dashboard 域名: ").strip())
+    template = (root / ".env.example").read_text()
+    content = template.replace("nezha.example.com", host).replace(
+        "NZ_JWTSECRETKEY=\n", f"NZ_JWTSECRETKEY={secrets.token_hex(32)}\n")
+    data.mkdir(mode=0o700, exist_ok=True)
+    data.chmod(0o700)
+    with env.open("x") as out:
+        os.fchmod(out.fileno(), 0o600)
+        out.write(content)
+
+
+def site_config(env):
+    settings = {}
+    for line in env.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        key, _, value = line.partition("=")
+        if key in settings or not re.fullmatch(r"[A-Z][A-Z0-9_]*=[A-Za-z0-9_./:-]+", line):
+            raise SystemExit("请检查 .env 格式和重复项。")
+        settings[key] = value
+    host = domain(settings.get("NZ_DASHBOARDHOST", ""))
+    if not re.fullmatch(r"[0-9a-f]{64}", settings.get("NZ_JWTSECRETKEY", "")):
+        raise SystemExit("请检查 JWT 配置。")
+    if settings.get("NZ_INSTALLHOST") != host + ":443" or any(
+        settings.get(k) != "nz-realip" for k in ("NZ_WEBREALIPHEADER", "NZ_AGENTREALIPHEADER")
+    ):
+        raise SystemExit("请核对 Agent 入口和两个真实 IP 请求头。")
+    return f"""{SITE_MARKER}{host} {{
+	@grpc path /proto.NezhaService/*
+	reverse_proxy @grpc h2c://127.0.0.1:8160 {{
+		header_up nz-realip {{remote_host}}
+	}}
+	reverse_proxy 127.0.0.1:8160 {{
+		header_up nz-realip {{remote_host}}
+	}}
+	handle_errors {{
+		respond "Proxy error" {{err.status_code}}
+	}}
+}}
+"""
+
+
+def publish(config):
+    if not MAIN.is_file() or MAIN.is_symlink() or SITE.parent.is_symlink():
+        raise SystemExit("Caddy 主配置或站点目录异常，请先核对 ops 初始化。")
+    lines = [s.strip() for s in MAIN.read_text().splitlines() if s.strip() and not s.lstrip().startswith("#")]
+    if lines != ["import sites/*.caddy"]:
+        raise SystemExit("Caddy 主配置不符合 ops 规范，拒绝修改站点。")
+    if SITE.is_symlink():
+        raise SystemExit("站点路径不能是符号链接。")
+    previous = SITE.read_bytes() if SITE.exists() else None
+    if previous is not None and not previous.startswith(SITE_MARKER.encode()):
+        raise SystemExit("同名站点不由本项目管理，拒绝覆盖。")
+
+    def replace(content):
+        with tempfile.NamedTemporaryFile(dir=SITE.parent, delete=False) as tmp:
+            tmp.write(content)
+        try:
+            os.chmod(tmp.name, 0o644)
+            os.replace(tmp.name, SITE)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+    replace(config.encode())
+    reloading = False
+    try:
+        subprocess.run(["caddy", "validate", "--config", "/etc/caddy/Caddyfile"], check=True)
+        reloading = True
+        subprocess.run(["systemctl", "reload", "caddy"], check=True)
+    except BaseException:
+        if previous is None:
+            SITE.unlink()
+        else:
+            replace(previous)
+        if reloading:
+            try:
+                subprocess.run(["caddy", "validate", "--config", "/etc/caddy/Caddyfile"], check=True)
+                subprocess.run(["systemctl", "reload", "caddy"], check=True)
+            except subprocess.CalledProcessError:
+                print("原站点文件已恢复，但 Caddy 回退重载失败；请检查实际运行配置。", file=sys.stderr)
+        raise
+
+
+def request(path, body=None, token=None, port=8160):
+    # 直接连接回环，不用系统 HTTP 代理，不跟随重定向，不打印响应或认证头。
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    headers = {"Content-Type": "application/json", "nz-realip": "127.0.0.1"}
+    if isinstance(token, dict):  # JWT 登录返回的会话，非安全方法还需要双提交 CSRF。
+        if body is not None:
+            headers["Cookie"] = "nz-csrf=" + token["csrf"]
+            headers["X-CSRF-Token"] = token["csrf"]
+        token = token["token"]
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        conn.request("POST" if body is not None else "GET", "/api/v1/" + path,
+                     json.dumps(body) if body is not None else None, headers)
+        response = conn.getresponse()
+        result = json.load(response)
+        if response.status != 200 or not result.get("success"):
+            raise SystemExit("Dashboard API 拒绝了请求，请检查初始化状态和凭据。")
+        if path == "login":
+            for raw in response.headers.get_all("Set-Cookie", []):
+                cookie = SimpleCookie(raw)
+                if "nz-csrf" in cookie and cookie["nz-csrf"].value:
+                    return {"token": result["data"]["token"], "csrf": cookie["nz-csrf"].value}
+            raise SystemExit("登录响应未提供 CSRF Cookie，停止操作。")
+        return result.get("data")
+    finally:
+        conn.close()
+
+
+def verify_admin(username, password, port=8160):
+    if not password or password == "admin":
+        raise SystemExit("拒绝使用空密码或默认密码发布。")
+    auth = request("login", {"username": username, "password": password}, port=port)
+    profile = request("profile", token=auth, port=port)
+    if profile.get("id") != 1 or profile.get("role") != 0:
+        raise SystemExit("请使用新库的初始管理员账户。")
+    return auth
+
+
+def change_password(new, port=8160):
+    auth = request("login", {"username": "admin", "password": "admin"}, port=port)
+    request("profile", {"original_password": "admin", "new_password": new}, auth, port)
+    return verify_admin("admin", new, port)
+
+
+def password():
+    for _ in range(60):
+        try:
+            request("setting")
+            break
+        except (OSError, http.client.HTTPException):
+            time.sleep(1)
+    else:
+        raise SystemExit("回环地址上的 Dashboard 尚未就绪。")
+    warnings.simplefilter("error", getpass.GetPassWarning)
+    new = getpass.getpass("为初始 admin 设置新密码 (18–72 字节): ")
+    if not 18 <= len(new.encode()) <= 72 or new != getpass.getpass("再次输入: "):
+        raise SystemExit("密码长度不符或两次输入不同。")
+    change_password(new)
+    print("已验证新密码。核对配置和 DNS 后再执行 site。")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if sys.argv[1:] == ["init"]:
+        init(ROOT)
+    elif sys.argv[1:] == ["password"]:
+        password()
+    elif sys.argv[1:] == ["site"]:
+        if not all((ROOT / "data" / f).is_file() for f in ("config.yaml", "sqlite.db")):
+            raise SystemExit("尚无 Dashboard 配置或数据库，拒绝发布。")
+        config = site_config(ROOT / ".env")
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        name = input("初始管理员用户名 [admin]: ").strip() or "admin"
+        session = verify_admin(name, getpass.getpass("当前管理员密码: "))
+        active = request("setting", token=session)["config"]
+        host = next(line.split()[0] for line in config.splitlines() if line and not line.startswith("#"))
+        expected = {"dashboard_host": host, "install_host": host + ":443", "tls": True,
+                    "web_real_ip_header": "nz-realip", "agent_real_ip_header": "nz-realip"}
+        if any(active.get(key) != value for key, value in expected.items()):
+            raise SystemExit("面板有效域名、TLS 或 IP 头不符，请核对 .env 和现有 YAML。")
+        publish(config)
+    else:
+        raise SystemExit("用法: python3 scripts/dashboard.py init|password|site")
