@@ -1,0 +1,21 @@
+name: nezha-deploy
+
+services:
+  dashboard:
+    image: ghcr.io/nezhahq/nezha:v2.12.1@sha256:61cef9a5fe0f70dac56c60e101c70ecfb64b2960213df4e08df83255755fcb1f
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8160:8008"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /dashboard/data
+        bind:
+          create_host_path: false
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
