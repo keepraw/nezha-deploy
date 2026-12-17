@@ -1,20 +1,20 @@
 # 节点安装和授权
 
-仅用于 Debian / Ubuntu、systemd、Python 3.9+、CA 证书和 Linux amd64 / arm64。每台节点运行一个官方原生 Agent，主动连接 `域名:443`，验证证书。无需 Docker、反向代理、额外网络或入站端口。需能出站解析 DNS，访问 GitHub 发布资产及 Dashboard。上游还会查询公网 IP，不能把关闭任务探测理解为禁用所有对外请求。
+仅用于 Debian / Ubuntu、systemd、Bash、Python 3.9+、curl、CA 证书和 Linux amd64 / arm64。每台节点运行一个官方原生 Agent，主动连接 `域名:443`，验证证书。无需 Docker、反向代理、额外网络或入站端口。需能出站解析 DNS，访问 GitHub 发布资产及 Dashboard。上游还会查询公网 IP，不能把关闭任务探测理解为禁用所有对外请求。
 
 ## 安装
 
 先在 Dashboard 确认 HTTPS 正常、系统设置中 Agent 对接地址正确且 TLS 打开。登录目标用户，进入“服务器 → 安装命令”，只在安全环境取出 `NZ_CLIENT_SECRET` 对应的 32 位值。它是**该用户的 Agent 连接密钥**。不能使用 PAT、JWT 或 YAML 的 `agent_secret_key`。不要运行复制出的整条命令，不要把密钥粘贴进 shell、聊天、脚本参数、日志或工单。清除剪贴板记录。
 
-在有私库读取权限的终端拉取仓库，核对版本后运行安装器。也可以将已审查的 `scripts/install_agent.py` 复制到节点执行，节点无需保存 GitHub 凭据。
+在每台节点的交互式 root Bash 终端执行这一行。普通用户把 `| bash` 换成 `| sudo bash`。保留括号和 `pipefail`，以便报告下载失败。无需在节点安装 Git 或保存 GitHub 凭据。
 
 ```bash
-git clone https://github.com/keepraw/nezha-deploy.git
-cd nezha-deploy
-sudo python3 -I scripts/install_agent.py install --version v2.5.2
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/keepraw/nezha-deploy/main/scripts/bootstrap.sh | bash -s -- agent)
 ```
 
-按提示输入完整小写域名和密钥。密钥无回显。不要开启命令跟踪。也可在可信的本地仓库中执行 `sudo python3 -I scripts/install_agent.py`，省略版本使用 v2.5.2。
+这会以 root 执行公开分支上的入口，请先确认信任该来源。入口在临时目录下载并核对 `scripts/install_agent.py` 的 SHA256，只运行本项目安装器。按终端提示输入完整小写域名（不含协议、端口、路径）和密钥。密钥从 `/dev/tty` 无回显读取。不要开启命令跟踪。也可在已审阅的仓库副本中执行 `sudo python3 -I scripts/install_agent.py install --version v2.5.2`。
+
+默认固定在本项目已验证的 **v2.5.2**，不跟随最新 Release，尚未验证 v2.12.0 的兼容性。重复安装会按指定版本替换程序并重启服务，已有有效 `.env` 原样保留，包括 UUID、密钥和权限模式，不再提示输入。曾手动升级的节点请按下方升级步骤明确指定版本，避免退回默认版本。
 
 安装器拒绝预发布、草稿及非 `vX.Y.Z` 版本。读取 [Release API](https://api.github.com/repos/nezhahq/agent/releases/tags/v2.5.2)，下载同版本的 `checksums.txt` 和 `nezha-agent_linux_amd64.zip` 或 `nezha-agent_linux_arm64.zip`。按[官方工作流](https://github.com/nezhahq/agent/blob/v2.5.2/.github/workflows/agent.yml)解析以空白分隔的哈希和文件名，要求文件名精确且唯一。校验 ZIP 的 SHA256、API 摘要及默认版本内置摘要后，只取 `nezha-agent`，检查自报版本再替换。摘要不能代替发布方签名。API 限流、网络或校验失败时不跳过验证。
 
@@ -24,7 +24,7 @@ sudo python3 -I scripts/install_agent.py install --version v2.5.2
 - 检出其它安装、单元不一致或缺少身份时停止。迁移已有官方安装需先停旧服务、备份原配置并人工审核路径与权限，不能让两个实例同时使用同一 UUID。安装器不导入或覆盖其它来源的配置。
 
 ```bash
-sudo python3 -I scripts/install_agent.py status
+sudo systemctl is-active nezha-agent
 sudo journalctl -u nezha-agent -n 30 --no-pager
 ```
 
@@ -48,7 +48,13 @@ sudo systemctl is-active nezha-agent
 
 ## 升级和回退
 
-先将 `/opt/nezha-agent/.env` 及当前版本号加密备份到受控异机存储。在仓库目录运行 `sudo python3 -I scripts/install_agent.py upgrade --version v2.5.2`，按需换成已审核的稳定版本。现有有效配置按字节保留，包括 UUID、密钥和授权模式。重启会中断当前任务，先安排维护窗口。升级后检查服务和 Dashboard 节点 ID。
+先将 `/opt/nezha-agent/.env` 及当前版本号加密备份到受控异机存储。在节点上显式指定已审核的稳定版本，下面以重装基线版本为例。也可在仓库目录运行 `sudo python3 -I scripts/install_agent.py upgrade --version v2.5.2`。
+
+```bash
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/keepraw/nezha-deploy/main/scripts/bootstrap.sh | bash -s -- agent upgrade --version v2.5.2)
+```
+
+现有有效配置按字节保留，包括 UUID、密钥和授权模式。重启会中断当前任务，先安排维护窗口。升级后检查服务和 Dashboard 节点 ID。
 
 支持显式指定 v2.5.1、v2.5.2 和通过上述检查的后续兼容稳定版本。新版仍需先审阅安全开关、权限、校验格式并隔离实测。回退时用先前审阅的安装器和对应 `--version` 重装，不依赖 Agent 自更新。若单元有变化，先人工对比并在维护窗口迁移，不强制覆盖。安装失败时保留原身份文件，检查权限、版本及服务状态，避免重新注册。
 
@@ -60,6 +66,8 @@ sudo install -o root -g root -m 600 "$identity" /opt/nezha-agent/.env
 ```
 
 ## 卸载
+
+使用已审阅的仓库副本执行以下命令。仅用一行安装的节点也可将上方安装命令的 `-- agent` 改成 `-- agent uninstall`，保留末尾括号。
 
 ```bash
 sudo python3 -I scripts/install_agent.py uninstall

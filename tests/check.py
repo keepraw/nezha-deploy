@@ -19,6 +19,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import live
+from test_bootstrap import Bootstrap
 from scripts import dashboard as dash, install_agent as agent
 
 
@@ -79,10 +80,11 @@ class Check(unittest.TestCase):
 
         with patch("http.client.HTTPConnection") as connection:
             client = connection.return_value
-            client.getresponse.side_effect = [response({"token": "first"}, True), response(None),
+            client.getresponse.side_effect = [response({"token": "first"}, True),
+                                              response({"id": 1, "role": 0}), response(None),
                                               response({"token": "next"}, True), response({"id": 1, "role": 0})]
             dash.change_password(secrets.token_hex(16))
-            method, path, _, headers = client.request.call_args_list[1].args
+            method, path, _, headers = client.request.call_args_list[2].args
             self.assertEqual((method, path), ("POST", "/api/v1/profile"))
             self.assertEqual(headers["Cookie"], "nz-csrf=signed.test")
             self.assertEqual(headers["X-CSRF-Token"], "signed.test")
@@ -101,6 +103,34 @@ class Check(unittest.TestCase):
                 request.side_effect = [{}, profile]
                 with self.assertRaises(SystemExit):
                     dash.verify_admin("other", secrets.token_hex(16))
+
+    def test_busy_dashboard_port(self):
+        with patch.object(dash.socket, "socket") as socket:
+            probe = socket.return_value.__enter__.return_value
+            probe.bind.side_effect = OSError
+            with self.assertRaises(SystemExit):
+                dash.check_port()
+            probe.bind.assert_called_once_with(("127.0.0.1", 8160))
+
+    def test_manual_site_requires_password_change(self):
+        self.init()
+        for name in ("config.yaml", "sqlite.db"):
+            (self.root / "data" / name).touch()
+        main = self.root / "Caddyfile"
+        main.write_text("import sites/*.caddy\n")
+        site = self.root / "sites/nezha-deploy.caddy"
+        site.parent.mkdir()
+        with patch.object(dash, "ROOT", self.root), patch.object(dash, "MAIN", main), \
+                patch.object(dash, "SITE", site), patch.object(dash, "request") as request, \
+                patch("builtins.input", return_value=""), patch("getpass.getpass", return_value="admin"):
+            with self.assertRaises(SystemExit):
+                dash.site()
+            request.assert_not_called()
+            self.assertFalse(site.exists())
+            request.side_effect = [{}, {"id": 2, "role": 0}]
+            with self.assertRaises(SystemExit):
+                dash.change_password(secrets.token_hex(16))
+            self.assertEqual(request.call_count, 2)  # 登录和读取身份，未提交改密。
 
     def test_live_caddy_config(self):
         live.proxy_config(self.root)
@@ -198,7 +228,7 @@ class Check(unittest.TestCase):
                 patch.object(subprocess, "check_output", return_value="nezha-agent version 2.5.2"), \
                 patch.object(subprocess, "run") as run, patch("builtins.input", return_value="test.example.org"), \
                 patch("getpass.getpass", return_value=key) as prompt, contextlib.redirect_stdout(output):
-            run.return_value.returncode = 1  # systemctl cat 未找到已有单元
+            run.return_value.stdout = "LoadState=not-found\nActiveState=inactive\nFragmentPath=\nDropInPaths=\n"
             agent.install(agent.DEFAULT)
             env = root / ".env"
             saved = env.read_text()
@@ -209,6 +239,7 @@ class Check(unittest.TestCase):
             self.assertNotIn(key, output.getvalue() + service.read_text() + str(run.call_args_list))
             env.write_text(saved.replace("NZ_DISABLE_COMMAND_EXECUTE=true", "NZ_DISABLE_COMMAND_EXECUTE=false"))
             saved = env.read_bytes()
+            run.return_value.stdout = f"LoadState=loaded\nFragmentPath={service}\nDropInPaths=\n"
             agent.maintain("upgrade", agent.DEFAULT)
             self.assertEqual(prompt.call_count, 1)
             self.assertTrue(env.read_bytes() == saved)
