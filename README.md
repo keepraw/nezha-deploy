@@ -17,7 +17,7 @@
 (set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/keepraw/nezha-deploy/main/scripts/bootstrap.sh | bash -s -- dashboard)
 ```
 
-按提示输入域名（如 `nezha.example.com`，不带 `https://`），再输入两次新密码。打开 `https://你的域名/dashboard`，用 `admin` 和新密码登录。
+按提示输入域名（如 `nezha.example.com`，不带 `https://`），再输入两次新密码（至少 11 个字符，最多 72 字节）。打开 `https://你的域名/dashboard`，用 `admin` 和新密码登录。
 
 ### 2. 在每台被控机上安装 Agent
 

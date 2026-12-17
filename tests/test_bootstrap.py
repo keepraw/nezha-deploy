@@ -157,6 +157,7 @@ class Bootstrap(unittest.TestCase):
             os.close(slave)
             received = bytearray()
             remaining = list(prompts)
+            offset = 0
             try:
                 while True:
                     self.assertTrue(select.select([master], [], [], 8)[0], "管道或提示超时")
@@ -169,17 +170,21 @@ class Bootstrap(unittest.TestCase):
                     if not block:
                         break
                     received.extend(block)
-                    if remaining and remaining[0][0].encode() in received:
+                    if remaining and remaining[0][0].encode() in received[offset:]:
+                        offset = len(received)  # 重试时只匹配新提示。
                         _, value = remaining.pop(0)
-                        if value == self.secret:
+                        if value != HOST:
                             self.assertFalse(termios.tcgetattr(master)[3] & termios.ECHO)
-                        os.write(master, (value + "\n").encode())
+                        os.write(master, b"\x04" if value is None else (value + "\n").encode())
                 code = proc.wait(timeout=5)
             finally:
                 os.close(master)
                 if proc.poll() is None:
                     os.killpg(proc.pid, signal.SIGKILL)
-        self.assertFalse(self.secret.encode() in received or self.secret in self.calls.read_text())
+        sensitive = {self.secret} | {value for _, value in prompts if value and value != HOST}
+        calls = self.calls.read_text()
+        for value in sensitive:
+            self.assertFalse(value.encode() in received or value in calls)
         self.assertFalse(b"Traceback" in received)
         self.assertEqual(len(remaining), 0)
         self.assertEqual(code == 0, success, case)
@@ -229,8 +234,38 @@ class Bootstrap(unittest.TestCase):
         self.assertFalse((self.project / ".env").exists())
 
     def test_refuse_mismatch(self):
-        self.pipe("dashboard", self.prompts[:2] + [("再次输入: ", secrets.token_hex(16))])
+        output = self.pipe("dashboard", self.prompts[:2] + [
+            ("再次输入: ", secrets.token_hex(16)), ("字节): ", None)])
+        self.assertIn("两次输入的密码不一致", output)
         self.assertFalse((self.project / ".env").exists())
+        self.assertFalse((self.project / "data").exists())
+        self.assertNotIn("up -d", self.calls.read_text())
+        self.assertFalse(self.site.exists())
+
+    def test_eleven_character_password(self):
+        password, confirm = self.prompts[1][0], self.prompts[2][0]
+        minimum = secrets.token_hex(6)[:11]
+        output = self.pipe("dashboard", self.prompts[:1] + [
+            (password, minimum[:-1]), (password, minimum[:9] + "密"),
+            (password, minimum), (confirm, minimum)], success=True)
+        self.assertEqual(output.count("密码太短，至少需要 11 个字符"), 2)
+        self.assertEqual(output.count(confirm), 1)
+        self.assertTrue(self.site.exists())
+
+    def test_retry_password(self):
+        password, confirm = self.prompts[1][0], self.prompts[2][0]
+        minimum = secrets.token_hex(6)[:11]
+        maximum = secrets.token_hex(36)
+        output = self.pipe("dashboard", self.prompts[:1] + [
+            (password, ""), (password, minimum[:-1]), (password, maximum[:-2] + "密"),
+            (password, minimum), (confirm, self.secret),
+            (password, maximum), (confirm, maximum)], success=True)
+        for reason in ("密码不能为空", "密码太短", "密码太长", "两次输入的密码不一致"):
+            self.assertEqual(output.count(reason), 1)
+        self.assertEqual(output.count(confirm), 2)
+        self.assertEqual(output.count("Dashboard 域名"), 1)
+        self.assertEqual(self.calls.read_text().count("up -d"), 1)
+        self.assertTrue(self.site.exists())
 
     def test_password_failure(self):
         self.pipe("dashboard", self.prompts, case="deny")

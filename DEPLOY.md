@@ -36,11 +36,13 @@
 
 该命令信任 GitHub HTTPS 和本项目 `main` 入口。在 `/opt` 的私有临时目录克隆 `main`，用 Git 检查对象，并比对入口内置的环境模板、Compose 和部署脚本 SHA256。一致后才移入 `/opt/nezha-deploy`，不覆盖已有目录。摘要用于防止版本混用，不能独立验证入口来源。也可审阅完整仓库后，在全新 `/opt/nezha-deploy` 内执行 `bash scripts/install.sh --publish`。
 
-按提示输入完整小写域名，不含协议、端口或路径。用密码管理器生成并保存 18–72 字节的随机密码，隐藏输入两次。脚本生成 0600 的 `.env` 和 0700 的 `data/`，仅通过回环 API 验证初始 admin（ID 1、管理员角色），改密并重新登录。它随后核对运行中的域名、TLS、两个真实 IP 头和 MCP 关闭状态，自动生成站点，执行 `caddy validate --config /etc/caddy/Caddyfile` 和 `systemctl reload caddy`。正常安装无需再运行 `site`。Caddy 对 `/proto.NezhaService/*` 使用 h2c，其余走 HTTP 并自动处理 WebSocket。两条路径保留 Host、端口和 Origin，以直连对端覆盖 `nz-realip`。不要开启访问日志、调试或请求头转储。
+按提示输入完整小写域名，不含协议、端口或路径。输入两次新密码（至少 11 个字符，按 UTF-8 编码最多 72 字节）。输入时不回显。密码为空、太短、太长或两次不一致时，按提示重新设置密码，无需重填域名。
+
+脚本生成 0600 的 `.env` 和 0700 的 `data/`，仅通过回环 API 验证初始 admin（ID 1、管理员角色），改密并重新登录。它随后核对运行中的域名、TLS、两个真实 IP 头和 MCP 关闭状态，自动生成站点，执行 `caddy validate --config /etc/caddy/Caddyfile` 和 `systemctl reload caddy`。正常安装无需再运行 `site`。Caddy 对 `/proto.NezhaService/*` 使用 h2c，其余走 HTTP 并自动处理 WebSocket。两条路径保留 Host、端口和 Origin，以直连对端覆盖 `nz-realip`。不要开启访问日志、调试或请求头转储。
 
 **中断或失败时**先检查 `/opt/nezha-deploy` 和站点状态。不要删除配置、数据库或重置身份。不要向他人发送 `docker compose config`、容器环境、安装命令或错误截图。
 
-- 目录尚未创建时，核对下载来源和网络后可重试。仅本次下载了源码、尚无 `.env` 和数据时，修正前置条件后在项目目录运行 `bash scripts/install.sh --publish`。
+- 目录尚未创建时，核对下载来源和网络后可重试。如果在输入域名或密码时退出，确认目录里只有本次下载的源码、尚无 `.env` 和数据后，用 root 执行 `cd /opt/nezha-deploy && bash scripts/install.sh --publish` 继续安装。
 - 启动或改密验证失败会尝试停止本次面板。保持入口关闭，在项目目录检查 `docker compose ps -a`。确认是本次新库后用 `docker compose up -d` 启动。仅在仍使用上游默认密码时执行 `python3 scripts/dashboard.py password`。若改密已完成，请保留新密码。
 - 已改密但未发布时保留回环面板。校验或重载失败会恢复原站点文件，若已尝试重载还会尝试重载原配置。检查 Caddy 运行态并排除问题后，在项目目录执行 `python3 scripts/dashboard.py site`。手动发布和恢复都须输入初始管理员的当前用户名及非默认密码，核对账户和实际配置。停用初始账户密码登录前要考虑这一要求。拒绝覆盖未受管的同名站点。
 
