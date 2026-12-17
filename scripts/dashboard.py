@@ -192,12 +192,11 @@ def verify_admin(username, password, port=8160):
 
 
 def password_length_error(value):
-    size = len(value.encode("utf-8"))
-    if not size:
+    if not value:
         return "密码不能为空。"
-    if size < 18:
-        return "密码太短，至少需要 18 字节。"
-    if size > 72:
+    if len(value) < 11:
+        return "密码太短，至少需要 11 个字符。"
+    if len(value.encode("utf-8")) > 72:
         return "密码太长，最多允许 72 字节。"
     return None
 
@@ -211,9 +210,9 @@ def change_password(new, port=8160):
 
 
 def new_password():
-    print("建议用密码管理器生成并保存 24 位随机字母和数字。输入时屏幕不会显示密码。", file=sys.stderr)
+    print("输入时屏幕不会显示密码。", file=sys.stderr)
     while True:
-        new = getpass.getpass("为初始 admin 设置新密码 (18–72 字节): ")
+        new = getpass.getpass("为初始 admin 设置新密码 (至少 11 个字符，最多 72 字节): ")
         if error := password_length_error(new):
             print(error + "请重新输入。", file=sys.stderr)
             continue

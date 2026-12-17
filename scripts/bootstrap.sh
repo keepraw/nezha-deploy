@@ -33,7 +33,7 @@
 9516111539b84a60b2909807a4ea037358817aa73b4e8686fedcac84b21b675c  .env.example
 8cebcf2a2cddff7c3fc33f425641a945a1466918766cced3f73ba1ea9dcf635d  compose.yaml
 fb19316513f8c6c44025f6a4bdb4edf0575875ab346456534a2cafdbb8373ebd  scripts/install.sh
-93af7a667a838bed2808fe5c0e0fb20a881327f183074bcf746dab2f06b43568  scripts/dashboard.py
+803e9514c65ef8779ffd224e9475de6836224c6ce0b0e68833b7cdcc94bd48b9  scripts/dashboard.py
 5b79ccf218df897be1dc9ac5cbf8f477f7a782d9cea2446762705c0c34f36663  scripts/backup.sh
 SUMS
             mv -nT -- "$work/repo" "$dest"

@@ -242,9 +242,19 @@ class Bootstrap(unittest.TestCase):
         self.assertNotIn("up -d", self.calls.read_text())
         self.assertFalse(self.site.exists())
 
+    def test_eleven_character_password(self):
+        password, confirm = self.prompts[1][0], self.prompts[2][0]
+        minimum = secrets.token_hex(6)[:11]
+        output = self.pipe("dashboard", self.prompts[:1] + [
+            (password, minimum[:-1]), (password, minimum[:9] + "密"),
+            (password, minimum), (confirm, minimum)], success=True)
+        self.assertEqual(output.count("密码太短，至少需要 11 个字符"), 2)
+        self.assertEqual(output.count(confirm), 1)
+        self.assertTrue(self.site.exists())
+
     def test_retry_password(self):
         password, confirm = self.prompts[1][0], self.prompts[2][0]
-        minimum = secrets.token_hex(9)
+        minimum = secrets.token_hex(6)[:11]
         maximum = secrets.token_hex(36)
         output = self.pipe("dashboard", self.prompts[:1] + [
             (password, ""), (password, minimum[:-1]), (password, maximum[:-2] + "密"),
