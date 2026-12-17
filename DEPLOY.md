@@ -22,30 +22,46 @@
 
 ## 首次部署
 
-从有私库读取权限的终端执行以下命令。新 VPS 按 [ops 初始化指南](https://github.com/keepraw/ops#初始化服务器)安装 Docker 和宿主 Caddy。已有服务器先核对主配置导入 `sites/*.caddy`、站点目录存在、8160 空闲且没有同名项目或旧入口。准备 Git、Python 3.9+、curl、CA 证书。部署命令在受信任的 root 终端执行。
+主控和节点分别执行下面对应的一行，无需 GitHub 登录。两端都需要 Debian / Ubuntu、systemd、Bash、Python 3.9+、curl 和 CA 证书。在受信任的交互式 root Bash 终端执行，普通用户把 `| bash` 换成 `| sudo bash`。保留括号和 `pipefail`，让下载错误返回失败。管道只传代码，安装器通过 `/dev/tty` 交互。不要把凭据写入参数、环境命令或管道。
+
+**主控机**先按 [ops 初始化指南](https://github.com/keepraw/ops#初始化服务器)准备 Docker Engine、Compose 插件和正在运行的宿主 Caddy，另需 Git。本项目不会运行 ops 初始化脚本。核对下列条件后再安装。
+
+- `/etc/caddy/Caddyfile` 仅导入 `sites/*.caddy`，站点目录已存在，没有同名站点、域名冲突或指向 8160 的入口。确认磁盘配置与运行态一致。不要同时部署其他站点。
+- 本机使用默认 Docker 套接字，8160 空闲，没有同名 Compose 项目，`/opt/nezha-deploy` 尚不存在。不要在有不可信本机用户的宿主启动默认账户。
+- 域名 A/AAAA 直接指向本机，80 和 443 由 Caddy 使用，443 支持 HTTP/2。不要叠加 CDN。主控能访问 GitHub 和 GHCR。
 
 ```bash
-git clone https://github.com/keepraw/nezha-deploy.git /opt/nezha-deploy
-cd /opt/nezha-deploy
-bash scripts/install.sh
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/keepraw/nezha-deploy/main/scripts/bootstrap.sh | bash -s -- dashboard)
 ```
 
-按提示输入完整小写域名，不含协议或路径。安装器只初始化空目录，生成权限 0600 的 `.env` 和 0700 的 `data/`，拉起官方固定镜像，通过回环 API 把初始 `admin` 账户的上游默认密码改为两次输入的新密码并重新登录验证。使用密码管理器保存 18–72 字节的随机密码。不要在多人不可信宿主上用默认账号启动。此时站点尚未发布。
+该命令信任 GitHub HTTPS 和本项目 `main` 入口。在 `/opt` 的私有临时目录克隆 `main`，用 Git 检查对象，并比对入口内置的环境模板、Compose 和部署脚本 SHA256。一致后才移入 `/opt/nezha-deploy`，不覆盖已有目录。摘要用于防止版本混用，不能独立验证入口来源。也可审阅完整仓库后，在全新 `/opt/nezha-deploy` 内执行 `bash scripts/install.sh --publish`。
 
-若下载或改密中断，保持入口关闭，检查 `docker compose ps`，确认是本次新库后运行 `docker compose up -d`。仅在仍使用初始密码时运行 `python3 scripts/dashboard.py password`。若改密已经成功，请勿重置身份或删除数据。不要把 `docker compose config`、容器环境、生成的安装命令或错误截图发给他人。
+按提示输入完整小写域名，不含协议、端口或路径。用密码管理器生成并保存 18–72 字节的随机密码，隐藏输入两次。脚本生成 0600 的 `.env` 和 0700 的 `data/`，仅通过回环 API 验证初始 admin（ID 1、管理员角色），改密并重新登录。它随后核对运行中的域名、TLS、两个真实 IP 头和 MCP 关闭状态，自动生成站点，执行 `caddy validate --config /etc/caddy/Caddyfile` 和 `systemctl reload caddy`。正常安装无需再运行 `site`。Caddy 对 `/proto.NezhaService/*` 使用 h2c，其余走 HTTP 并自动处理 WebSocket。两条路径保留 Host、端口和 Origin，以直连对端覆盖 `nz-realip`。不要开启访问日志、调试或请求头转储。
 
-确认改密成功、域名 A/AAAA 正确指向本机、443 支持 HTTP/2 后再发布。域名只用于示例，以下请求需换成实际域名。
+**中断或失败时**先检查 `/opt/nezha-deploy` 和站点状态。不要删除配置、数据库或重置身份。不要向他人发送 `docker compose config`、容器环境、安装命令或错误截图。
+
+- 目录尚未创建时，核对下载来源和网络后可重试。仅本次下载了源码、尚无 `.env` 和数据时，修正前置条件后在项目目录运行 `bash scripts/install.sh --publish`。
+- 启动或改密验证失败会尝试停止本次面板。保持入口关闭，在项目目录检查 `docker compose ps -a`。确认是本次新库后用 `docker compose up -d` 启动。仅在仍使用上游默认密码时执行 `python3 scripts/dashboard.py password`。若改密已完成，请保留新密码。
+- 已改密但未发布时保留回环面板。校验或重载失败会恢复原站点文件，若已尝试重载还会尝试重载原配置。检查 Caddy 运行态并排除问题后，在项目目录执行 `python3 scripts/dashboard.py site`。手动发布和恢复都须输入初始管理员的当前用户名及非默认密码，核对账户和实际配置。停用初始账户密码登录前要考虑这一要求。拒绝覆盖未受管的同名站点。
+
+等待证书签发后在主控验收，将示例域名换成实际域名。
 
 ```bash
+cd /opt/nezha-deploy
 docker compose ps
 curl -fsS -H 'nz-realip: 127.0.0.1' http://127.0.0.1:8160/api/v1/setting
-python3 scripts/dashboard.py site
 curl -fsS https://nezha.example.com/api/v1/setting
 ```
 
-站点命令需要再次输入初始管理员（ID 1）的当前用户名和非默认密码，恢复时也一样。它会验证身份并核对运行中面板的域名、TLS 和两个真实 IP 头。不要停用该账户的密码登录后直接依赖此流程。生成器先执行 `caddy validate --config /etc/caddy/Caddyfile`，通过后执行 `systemctl reload caddy`。失败时还原站点文件，检查运行中的配置后再试。Caddy 对 `/proto.NezhaService/*` 使用 h2c，其余走 HTTP 并自动处理 WebSocket。保留 Host、端口和 Origin，两个分支均以直连对端覆盖 `nz-realip`。不要在前面叠加 CDN，不开启访问日志、调试或请求头转储。回环端口只允许受信任的本机进程访问。
+两次 API 均应返回 `success: true`，新库还应有 `data.tsdb_enabled: true`。访问 `https://nezha.example.com/dashboard`，核对系统设置里的两个真实 IP 头、Agent 对接地址为同域名加 `:443`、Agent TLS 已开、MCP 已关。核对在线用户 IP，浏览器网络面板应见 `/api/v1/ws/server` 返回 101 并连续收到数据帧。
 
-两次 API 均应返回 `success: true`，新库还应有 `data.tsdb_enabled: true`。访问 `https://nezha.example.com/dashboard`，核对系统设置里的两个真实 IP 头、Agent 对接地址为同域名加 `:443`、Agent TLS 已开、MCP 已关。核对在线用户 IP，浏览器网络面板应见 `/api/v1/ws/server` 返回 101 并连续收到数据帧。按[节点指南](docs/AGENT.md)安装官方 Agent。通过[告警和历史演练](docs/MONITORING.md)验收，有需要时再由管理员接入 [OpenClaw](docs/OPENCLAW.md)。
+**被监控机**无需 Docker 或 Git，允许出站访问 GitHub 和面板 443。在节点上执行以下命令，输入同一域名和面板对应用户的 Agent 连接密钥。默认 v2.5.2，仅监控。身份与更新见[节点指南](docs/AGENT.md)。
+
+```bash
+(set -o pipefail; curl -qfsSL --proto '=https' https://raw.githubusercontent.com/keepraw/nezha-deploy/main/scripts/bootstrap.sh | bash -s -- agent)
+```
+
+通过[告警和历史演练](docs/MONITORING.md)验收，有需要时再由管理员接入 [OpenClaw](docs/OPENCLAW.md)。
 
 对于 1 核 1 GB，先试少量节点。Go 并行度 1，软目标 384 MiB，内置 TSDB 缓存预算 96 MB，保留 7 天。均非整机资源保证。用 `docker stats --no-stream`、`free -h`、`df -h data` 和 `du -sh data/*` 观察，留足系统及备份空间。日志用 `docker compose logs --tail 100 dashboard`，单文件 10m，最多 3 份。
 

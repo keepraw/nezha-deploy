@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import getpass
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import sys
 import tempfile
 import urllib.request
 import uuid
@@ -118,10 +120,28 @@ def config(path):
     values = dict(POLICY, NZ_SERVER=input("Dashboard 域名 (不含端口): ").strip() + ":443",
                   NZ_CLIENT_SECRET=getpass.getpass("Agent 连接密钥: "), NZ_UUID=str(uuid.uuid4()))
     check_config(values)
-    with path.open("x") as out:
-        os.fchmod(out.fileno(), 0o600)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         for key, value in values.items():
             out.write(f"{key}={value}\n")
+
+
+def check_service():
+    if LEGACY.exists() or LEGACY.is_symlink():
+        raise SystemExit("发现旧版 Agent，请先人工迁移，保留 UUID。")
+    # cat 失败也可能是无法联系 systemd。要求管理器明确给出单元状态。
+    unit = subprocess.run(["systemctl", "show", "--all", "--no-pager",
+                           "--property=LoadState,ActiveState,FragmentPath,DropInPaths", SERVICE.name],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
+    state = dict(line.split("=", 1) for line in unit.stdout.splitlines())
+    if state.get("DropInPaths") != "":
+        raise SystemExit("无法确认单元状态或存在额外的 systemd 配置，拒绝覆盖。")
+    if SERVICE.exists():
+        if (not SERVICE.is_file() or SERVICE.read_text() != UNIT or state.get("LoadState") != "loaded"
+                or state.get("FragmentPath") != str(SERVICE)):
+            raise SystemExit("已有其他服务或安装不完整，拒绝覆盖。")
+    elif (state.get("LoadState") != "not-found" or state.get("ActiveState") != "inactive"
+          or state.get("FragmentPath") != ""):
+        raise SystemExit("已有 systemd 服务或状态异常，拒绝覆盖。")
 
 
 def install(version):
@@ -133,16 +153,12 @@ def install(version):
     for path in (ROOT, binary, env, data, empty, SERVICE):
         if path.is_symlink() or (path.exists() and (path.stat().st_uid != os.geteuid() or path.stat().st_mode & 0o022)):
             raise SystemExit("目标路径不受 root 独占管理，请人工检查。")
+    check_service()
     if SERVICE.exists():
-        if SERVICE.read_text() != UNIT or not env.exists() or not binary.exists():
-            raise SystemExit("已有其他服务或安装不完整，拒绝覆盖。")
-    else:
-        if (ROOT.exists() and any(item != env for item in ROOT.iterdir())) or LEGACY.exists():
-            raise SystemExit("发现已有 Agent，请先人工迁移，保留 UUID。")
-        unit = subprocess.run(["systemctl", "cat", SERVICE.name],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if unit.returncode == 0:
-            raise SystemExit("发现已有 systemd 单元，拒绝覆盖。")
+        if not env.is_file() or not binary.is_file() or not empty.is_file():
+            raise SystemExit("本项目安装不完整，拒绝覆盖。")
+    elif ROOT.exists() and any(item != env for item in ROOT.iterdir()):
+        raise SystemExit("发现已有 Agent，请先人工迁移，保留 UUID。")
     if empty.exists() and empty.read_bytes() != b"{}\n":
         raise SystemExit("检测到其他 YAML 配置，拒绝覆盖。")
 
@@ -167,7 +183,10 @@ def install(version):
         SERVICE.chmod(0o644)
     for args in (["daemon-reload"], ["enable", SERVICE.name], ["restart", SERVICE.name],
                  ["is-active", "--quiet", SERVICE.name]):
-        subprocess.run(["systemctl", *args], check=True)
+        try:
+            subprocess.run(["systemctl", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (subprocess.CalledProcessError, OSError):
+            raise SystemExit(f"systemctl {args[0]} 失败，已保留节点配置，请检查服务状态。") from None
     print(f"已启动 {version} linux/{arch}，请在 Dashboard 核实上线和身份。")
 
 
@@ -212,5 +231,8 @@ if __name__ == "__main__":
         with open("/run/nezha-deploy-agent.lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             sys.exit(maintain(args.action, args.version or DEFAULT))
-    except (OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile, subprocess.CalledProcessError):
+    except (EOFError, KeyboardInterrupt, getpass.GetPassWarning):
+        raise SystemExit("终端输入中断或无法安全读取密钥。") from None
+    except (OSError, ValueError, KeyError, IndexError, TypeError, http.client.HTTPException,
+            zipfile.BadZipFile, subprocess.CalledProcessError):
         raise SystemExit("安装失败，请检查锁、官方 Release、配置与 systemd。") from None
