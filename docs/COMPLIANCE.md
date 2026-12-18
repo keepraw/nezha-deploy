@@ -1,6 +1,8 @@
 # 合规清单与本项目例外
 
-核对基线为 2026-12-16 [keepraw/ops main 5d47f16](https://github.com/keepraw/ops/tree/5d47f164901c33c13482e908cf473782ba296d2f)。端口以线上登记表为准。这里的实现核对不代表生产环境验收，测试边界见[测试说明](TESTING.md)。
+核对基线为 [keepraw/ops main bd81365](https://github.com/keepraw/ops/tree/bd8136500e1dbac52191a2a2f82df8655b1bd93e)。端口以线上登记表为准。这里的实现核对不代表生产环境验收，测试边界见[测试说明](TESTING.md)。
+
+新基线下仍需核对实际 Dashboard UID/GID、挂载写入及恢复结果。下表测试说明仅对应原记录。
 
 ## 本项目已批准的特殊例外
 

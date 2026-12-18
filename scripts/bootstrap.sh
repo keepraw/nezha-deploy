@@ -9,7 +9,7 @@
         exit 1
     }
 
-    (( EUID == 0 )) || fail '请用 root 或 sudo bash 执行。'
+    (( EUID == 0 )) || fail '请在 root 交互终端按 DEPLOY.md 执行安装命令。'
     exec </dev/tty || fail '无法打开控制终端，请在交互式终端执行。'
     python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' || fail '需要 Python 3.9+。'
     [[ -f /etc/debian_version && -d /run/systemd/system ]] || fail '需要 Debian/Ubuntu 和 systemd。'
@@ -33,8 +33,8 @@
 9516111539b84a60b2909807a4ea037358817aa73b4e8686fedcac84b21b675c  .env.example
 8cebcf2a2cddff7c3fc33f425641a945a1466918766cced3f73ba1ea9dcf635d  compose.yaml
 fb19316513f8c6c44025f6a4bdb4edf0575875ab346456534a2cafdbb8373ebd  scripts/install.sh
-803e9514c65ef8779ffd224e9475de6836224c6ce0b0e68833b7cdcc94bd48b9  scripts/dashboard.py
-5b79ccf218df897be1dc9ac5cbf8f477f7a782d9cea2446762705c0c34f36663  scripts/backup.sh
+3570e895ea1c0a699e46d209f451a7c045ccdf8198ac16e61b1e11c5c25e7fe7  scripts/dashboard.py
+a3fa3afe6bf11b3f6ee97cd6c08943b36780392e04bfe9d0e9cb38184ea45821  scripts/backup.sh
 SUMS
             mv -nT -- "$work/repo" "$dest"
             [[ ! -e $work/repo ]] || fail '目标目录已存在，拒绝覆盖。'
@@ -50,7 +50,7 @@ SUMS
             curl -qfsSL --proto '=https' "$raw/scripts/install_agent.py" -o install_agent.py ||
                 fail '节点安装器下载失败。'
             sha256sum --check --status <<'SUMS' || fail '节点安装器校验失败，未安装。'
-c5261f07784e46a6da5462e89245bd5b70461c1131fd0b4934a3dc57bff90d03  install_agent.py
+74253942dad4f351a8ddf6d45ed4f94a9c6aaf2e5de0ca26cbce004606e1d366  install_agent.py
 SUMS
             python3 -I install_agent.py "$@"
             ;;

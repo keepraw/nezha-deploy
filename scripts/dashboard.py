@@ -319,6 +319,8 @@ def install(public):
 
 
 def main(args):
+    if os.geteuid() or ROOT != Path("/opt/nezha-deploy"):
+        raise SystemExit("请用 root 在 /opt/nezha-deploy 执行 python3 -I scripts/dashboard.py 及对应子命令。")
     os.umask(0o077)
     warnings.simplefilter("error", getpass.GetPassWarning)
     if args in (["install"], ["install", "--publish"]):

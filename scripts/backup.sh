@@ -3,6 +3,10 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+[[ $EUID == 0 && $(pwd -P) == /opt/nezha-deploy ]] || {
+    echo "请用 root 执行 cd /opt/nezha-deploy && bash scripts/backup.sh" >&2
+    exit 1
+}
 [[ -s .env && -s data/config.yaml && -s data/sqlite.db ]] || {
     echo '配置或数据库不存在，停止备份。' >&2
     exit 1

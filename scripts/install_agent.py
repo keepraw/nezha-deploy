@@ -39,6 +39,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+User=nezha-agent
 DynamicUser=yes
 WorkingDirectory=/opt/nezha-agent
 Environment=NZ_DISABLE_COMMAND_EXECUTE=true NZ_DISABLE_AUTO_UPDATE=true NZ_DISABLE_FORCE_UPDATE=true NZ_DISABLE_NAT=true NZ_DISABLE_SEND_QUERY=true NZ_TLS=true
@@ -125,6 +126,10 @@ def config(path):
             out.write(f"{key}={value}\n")
 
 
+# DynamicUser previously derived this same name from the unit.
+MANAGED_UNITS = (UNIT, UNIT.replace("User=nezha-agent\n", ""))
+
+
 def check_service():
     if LEGACY.exists() or LEGACY.is_symlink():
         raise SystemExit("发现旧版 Agent，请先人工迁移，保留 UUID。")
@@ -136,7 +141,7 @@ def check_service():
     if state.get("DropInPaths") != "":
         raise SystemExit("无法确认单元状态或存在额外的 systemd 配置，拒绝覆盖。")
     if SERVICE.exists():
-        if (not SERVICE.is_file() or SERVICE.read_text() != UNIT or state.get("LoadState") != "loaded"
+        if (not SERVICE.is_file() or SERVICE.read_text() not in MANAGED_UNITS or state.get("LoadState") != "loaded"
                 or state.get("FragmentPath") != str(SERVICE)):
             raise SystemExit("已有其他服务或安装不完整，拒绝覆盖。")
     elif (state.get("LoadState") != "not-found" or state.get("ActiveState") != "inactive"
@@ -194,7 +199,7 @@ def maintain(action, version):
     if action == "install":
         install(version)
         return
-    if SERVICE.is_symlink() or not SERVICE.is_file() or SERVICE.read_text() != UNIT:
+    if SERVICE.is_symlink() or not SERVICE.is_file() or SERVICE.read_text() not in MANAGED_UNITS:
         raise SystemExit("未找到本项目安装的 systemd 服务，停止操作。")
     if action == "status":
         return subprocess.run(["systemctl", "is-active", SERVICE.name], check=False).returncode

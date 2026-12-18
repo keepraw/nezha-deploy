@@ -236,6 +236,7 @@ class Check(unittest.TestCase):
             self.assertTrue(all(f"{k}={v}\n" in saved for k, v in agent.POLICY.items()))
             self.assertEqual((root / "data/empty.yml").read_text(), "{}\n")
             self.assertIn("DynamicUser=yes", service.read_text())
+            self.assertIn("User=nezha-agent", service.read_text())
             self.assertNotIn(key, output.getvalue() + service.read_text() + str(run.call_args_list))
             env.write_text(saved.replace("NZ_DISABLE_COMMAND_EXECUTE=true", "NZ_DISABLE_COMMAND_EXECUTE=false"))
             saved = env.read_bytes()
@@ -302,7 +303,10 @@ class Check(unittest.TestCase):
         dest = self.root / "backups"
         script = self.root / "scripts/backup.sh"
         script.parent.mkdir()
-        script.write_text((ROOT / "scripts/backup.sh").read_text().replace("/var/backups/nezha-deploy", str(dest)))
+        script.write_text((ROOT / "scripts/backup.sh").read_text()
+                          .replace("/var/backups/nezha-deploy", str(dest))
+                          .replace("/opt/nezha-deploy", str(self.root))
+                          .replace("$EUID == 0", "1 == 1"))
         mock = self.root / "docker"
         mock.write_text('#!/bin/sh\necho "$*" >> calls\nif [ "$2" = ps ]; then echo dashboard; fi\n')
         mock.chmod(0o700)
