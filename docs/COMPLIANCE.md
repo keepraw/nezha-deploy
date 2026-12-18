@@ -2,7 +2,7 @@
 
 核对基线为 [keepraw/ops main bd81365](https://github.com/keepraw/ops/tree/bd8136500e1dbac52191a2a2f82df8655b1bd93e)。端口以线上登记表为准。这里的实现核对不代表生产环境验收，测试边界见[测试说明](TESTING.md)。
 
-新基线下仍需核对实际 Dashboard UID/GID、挂载写入及恢复结果。下表测试说明仅对应原记录。
+Dashboard 明确使用 10816:10816，直接启动官方程序，不运行覆盖 DNS 的包装脚本。项目特例仅限应用设置，不能据此允许 root 业务进程。下表测试说明仅对应原记录。
 
 ## 本项目已批准的特殊例外
 

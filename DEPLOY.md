@@ -20,7 +20,7 @@
 
 本项目允许官方应用维护 YAML 和数据库内设置，部署参数、站点生成和 JWT 仍从 `.env` 获取，配置与状态一起备份。该例外不修改 ops，也不适用于其他项目。禁止启动时覆盖、定时同步、删除或只读挂载现有 YAML。换域名要分别核对后台面板域名、Agent 对接地址、节点 `NZ_SERVER` 和 `.env`，重建容器并重新生成站点。不要仅改一处。
 
-以下主控命令由 root 在 /opt/nezha-deploy 执行，首次克隆或管道安装在 /root，节点由各节点 root 在 /root 按节点指南操作。主控的容器身份由固定摘要的上游镜像决定，不强行覆盖其 DNS 初始化。节点使用动态非特权身份。没有 rclone 授权。
+以下主控命令由 root 在 /opt/nezha-deploy 执行，首次克隆或管道安装在 /root，节点由各节点 root 在 /root 按节点指南操作。主控用 Compose 指定独立的 `10816:10816`，仅写 data。直接运行官方 /dashboard/app，保留 Docker DNS。要求默认 UID 映射且宿主没有占用该数字身份。节点使用动态非特权身份。没有 rclone 授权。
 
 首次、升级和恢复均以 `docker compose top dashboard` 核对运行 UID/GID，用 `stat -c '%u:%g %a' data data/sqlite.db` 核对写入归属。镜像声明可用 `docker inspect --format '{{.Config.User}}' "$(docker compose ps -q dashboard)"` 查看，空值表示默认 root，须结合实际进程核对。身份异常时停止发布，先复核上游支持的运行方式。
 
@@ -73,11 +73,14 @@ curl -fsS https://nezha.example.com/api/v1/setting
 
 ## 升级
 
+**旧 root 面板不能直接升级。** 先用旧版停写、冷备并停止旧服务。在隔离主机用可信备份恢复到空目录，确认 data 内没有链接、特殊文件和独立挂载，核对 10816 未分配，仅对这个未启动的副本执行 `chown -R 10816:10816 data` 和 `chmod 700 data`。保留原配置、原库和节点 UUID，按恢复步骤验证后才能切换。失败时停止副本，恢复原版本和原始备份。
+
 先完成并验证冷备，记录当前 `git rev-parse HEAD`。审阅目标 PR 的稳定版本、OCI 索引、变更说明和配置差异，按[测试说明](docs/TESTING.md)做恢复演练。新装模板会启用 TSDB，**上游启用时会删除旧 SQLite 的 `service_histories` 表且不自动迁移**。旧库保留原存储方式，不能直接替换 `.env`。若有格式迁移或历史损失风险，先停下决定。
 
 ```bash
 cd /opt/nezha-deploy
 git pull --ff-only
+python3 -I scripts/dashboard.py check-data || exit 1
 docker compose config --quiet
 docker compose pull dashboard
 docker compose up -d
@@ -109,7 +112,7 @@ docker compose ps
 1. 在新服务器上运行 keepraw/ops 的 [`host/bootstrap.sh`](https://github.com/keepraw/ops/blob/main/host/bootstrap.sh)。
 2. 执行 `git clone https://github.com/keepraw/nezha-deploy.git /opt/nezha-deploy`，进入 `/opt/nezha-deploy`，切换到备份对应的修订。
 3. 在空数据目录下用 `sha256sum -c "$archive.sha256" && tar -xzkf "$archive"` 恢复 `.env` 和数据，核对权限与 `data/sqlite.db`。
-4. 执行 `docker compose up -d`，按基本信息核对身份，核对历史数据和告警设置。
+4. 新版执行 `python3 -I scripts/dashboard.py check-data && docker compose up -d`，按基本信息核对身份，核对历史数据和告警设置。
 5. 执行 `python3 scripts/dashboard.py site` 重新生成站点配置、校验并重新加载 Caddy。
 6. 停旧实例后切换 DNS，验证 HTTPS 登录、节点上报和历史写入。失败时先停新实例，再恢复原服务和 DNS。
 

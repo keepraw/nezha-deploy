@@ -31,9 +31,9 @@
             # 与本入口一起更新。禁止拼接不同修订的部署文件。
             sha256sum --check --status <<'SUMS' || fail '主控文件校验失败，未安装。'
 9516111539b84a60b2909807a4ea037358817aa73b4e8686fedcac84b21b675c  .env.example
-8cebcf2a2cddff7c3fc33f425641a945a1466918766cced3f73ba1ea9dcf635d  compose.yaml
+a76a2778e5bca622a1eb25073859a4c0b28f142011c36990ed5871d9dafea238  compose.yaml
 fb19316513f8c6c44025f6a4bdb4edf0575875ab346456534a2cafdbb8373ebd  scripts/install.sh
-3570e895ea1c0a699e46d209f451a7c045ccdf8198ac16e61b1e11c5c25e7fe7  scripts/dashboard.py
+ecf26b1ed22496f276e40fbf556392cfd30d304cc392f9923509b88f72ddd80a  scripts/dashboard.py
 a3fa3afe6bf11b3f6ee97cd6c08943b36780392e04bfe9d0e9cb38184ea45821  scripts/backup.sh
 SUMS
             mv -nT -- "$work/repo" "$dest"
@@ -50,7 +50,7 @@ SUMS
             curl -qfsSL --proto '=https' "$raw/scripts/install_agent.py" -o install_agent.py ||
                 fail '节点安装器下载失败。'
             sha256sum --check --status <<'SUMS' || fail '节点安装器校验失败，未安装。'
-74253942dad4f351a8ddf6d45ed4f94a9c6aaf2e5de0ca26cbce004606e1d366  install_agent.py
+7b9e2c6360dfab48db95b4faa35219f0005deafe7caada9f1210490458f05704  install_agent.py
 SUMS
             python3 -I install_agent.py "$@"
             ;;

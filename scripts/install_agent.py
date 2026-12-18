@@ -131,6 +131,11 @@ MANAGED_UNITS = (UNIT, UNIT.replace("User=nezha-agent\n", ""))
 
 
 def check_service():
+    # DynamicUser can reuse a pre-existing static account.
+    for database in ("passwd", "group"):
+        with open("/etc/" + database, encoding="utf-8") as entries:
+            if any(row.startswith("nezha-agent:") for row in entries):
+                raise SystemExit("静态账号或组与动态 Agent 身份同名，请先核对。")
     if LEGACY.exists() or LEGACY.is_symlink():
         raise SystemExit("发现旧版 Agent，请先人工迁移，保留 UUID。")
     # cat 失败也可能是无法联系 systemd。要求管理器明确给出单元状态。

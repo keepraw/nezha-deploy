@@ -3,6 +3,10 @@ name: nezha-deploy
 services:
   dashboard:
     image: ghcr.io/nezhahq/nezha:v2.12.1@sha256:61cef9a5fe0f70dac56c60e101c70ecfb64b2960213df4e08df83255755fcb1f
+    user: "10816:10816"
+    # Keep Docker DNS instead of rewriting /etc/resolv.conf.
+    entrypoint: ["/dashboard/app"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     env_file: .env
     ports:

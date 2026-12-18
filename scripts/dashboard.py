@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """首次初始化、在回环地址改默认密码、从 .env 生成宿主站点。"""
 import getpass
+import grp
+import pwd
 import http.client
 from http.cookies import SimpleCookie
 import json
@@ -34,6 +36,27 @@ def check_empty(root):
         raise SystemExit("已有 .env 或数据，拒绝重新初始化。请按升级或恢复步骤处理。")
 
 
+DASHBOARD_ID = 10816
+
+
+def check_id():
+    for lookup in (pwd.getpwuid, grp.getgrgid):
+        try:
+            lookup(DASHBOARD_ID)
+        except KeyError:
+            continue
+        raise SystemExit("宿主已分配容器身份 10816，请先核对。")
+
+
+def check_data(root):
+    for path in (root / "data", root / "data/config.yaml", root / "data/sqlite.db"):
+        info = path.lstat()
+        if path.is_symlink() or (info.st_uid, info.st_gid) != (DASHBOARD_ID, DASHBOARD_ID):
+            raise SystemExit("数据属主不符，旧 root 数据须先离线迁移。")
+        if path != root / "data" and not path.is_file():
+            raise SystemExit("配置和数据库须为普通文件。")
+
+
 def init(root, host=None):
     check_empty(root)
     env, data = root / ".env", root / "data"
@@ -42,7 +65,9 @@ def init(root, host=None):
     content = template.replace("nezha.example.com", host).replace(
         "NZ_JWTSECRETKEY=\n", f"NZ_JWTSECRETKEY={secrets.token_hex(32)}\n")
     data.mkdir(mode=0o700, exist_ok=True)
+    check_id()
     data.chmod(0o700)
+    os.chown(data, DASHBOARD_ID, DASHBOARD_ID)
     with env.open("x") as out:
         os.fchmod(out.fileno(), 0o600)
         out.write(content)
@@ -310,6 +335,7 @@ def install(public):
     try:
         compose("up", "-d", "--no-recreate", "dashboard")
         session = password(new)
+        check_data(ROOT)
     except BaseException:
         print("未确认改密成功，尝试停止本次面板，保留 .env 和数据。请按 DEPLOY.md 排查。", file=sys.stderr)
         compose("stop", "dashboard")
@@ -321,6 +347,17 @@ def install(public):
 def main(args):
     if os.geteuid() or ROOT != Path("/opt/nezha-deploy"):
         raise SystemExit("请用 root 在 /opt/nezha-deploy 执行 python3 -I scripts/dashboard.py 及对应子命令。")
+    for path in (ROOT, ROOT / "scripts", Path(__file__), ROOT / "compose.yaml", ROOT / ".env.example", ROOT / ".env"):
+        if path == ROOT / ".env" and not path.exists() and not path.is_symlink():
+            continue
+        info = path.lstat()
+        if path.is_symlink() or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise SystemExit("管理文件必须由 root 独占管理，请核对目录和权限。")
+    if args in (["site"], ["password"], ["check-data"]):
+        check_id()
+        check_data(ROOT)
+        if args == ["check-data"]:
+            return
     os.umask(0o077)
     warnings.simplefilter("error", getpass.GetPassWarning)
     if args in (["install"], ["install", "--publish"]):
@@ -332,7 +369,7 @@ def main(args):
     elif args == ["site"]:
         site()
     else:
-        raise SystemExit("用法: python3 scripts/dashboard.py init|password|site|install [--publish]")
+        raise SystemExit("用法: python3 scripts/dashboard.py init|password|site|check-data|install [--publish]")
 
 
 if __name__ == "__main__":
