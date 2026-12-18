@@ -36,7 +36,9 @@ class Check(unittest.TestCase):
 
     def init(self):
         with patch("builtins.input", return_value="test.example.org"):
-            dash.init(self.root)
+            with patch.object(dash.os, "chown") as chown:
+                dash.init(self.root)
+                chown.assert_called_once_with(self.root / "data", 10816, 10816)
 
     def run_tool(self, *args):
         return subprocess.check_output(args, env=self.safe, cwd=self.root, stderr=subprocess.PIPE)
@@ -136,6 +138,13 @@ class Check(unittest.TestCase):
         live.proxy_config(self.root)
         self.run_tool("caddy", "validate", "--config", "Caddyfile")
 
+    def test_refuse_legacy_data(self):
+        self.init()
+        with patch.object(dash, "DASHBOARD_ID", os.getuid() + 1), self.assertRaises(SystemExit):
+            dash.check_data(self.root)
+        with patch.object(dash.pwd, "getpwuid", return_value=object()), self.assertRaises(SystemExit):
+            dash.check_id()
+
     def test_compose(self):
         self.init()
         self.run_tool("docker", "compose", "config", "--quiet")
@@ -144,6 +153,8 @@ class Check(unittest.TestCase):
         self.assertEqual(list(spec["services"]), ["dashboard"])
         srv = spec["services"]["dashboard"]
         self.assertRegex(srv["image"], r"^ghcr.io/nezhahq/nezha:v2\.12\.1@sha256:[0-9a-f]{64}$")
+        self.assertEqual(srv["user"], "10816:10816")
+        self.assertEqual(srv["entrypoint"], ["/dashboard/app"])
         self.assertEqual(srv["restart"], "unless-stopped")
         self.assertFalse({"privileged", "container_name", "network_mode"} & srv.keys())
         self.assertEqual(list(spec["networks"]), ["default"])
@@ -236,6 +247,7 @@ class Check(unittest.TestCase):
             self.assertTrue(all(f"{k}={v}\n" in saved for k, v in agent.POLICY.items()))
             self.assertEqual((root / "data/empty.yml").read_text(), "{}\n")
             self.assertIn("DynamicUser=yes", service.read_text())
+            self.assertIn("User=nezha-agent", service.read_text())
             self.assertNotIn(key, output.getvalue() + service.read_text() + str(run.call_args_list))
             env.write_text(saved.replace("NZ_DISABLE_COMMAND_EXECUTE=true", "NZ_DISABLE_COMMAND_EXECUTE=false"))
             saved = env.read_bytes()
@@ -302,7 +314,10 @@ class Check(unittest.TestCase):
         dest = self.root / "backups"
         script = self.root / "scripts/backup.sh"
         script.parent.mkdir()
-        script.write_text((ROOT / "scripts/backup.sh").read_text().replace("/var/backups/nezha-deploy", str(dest)))
+        script.write_text((ROOT / "scripts/backup.sh").read_text()
+                          .replace("/var/backups/nezha-deploy", str(dest))
+                          .replace("/opt/nezha-deploy", str(self.root))
+                          .replace("$EUID == 0", "1 == 1"))
         mock = self.root / "docker"
         mock.write_text('#!/bin/sh\necho "$*" >> calls\nif [ "$2" = ps ]; then echo dashboard; fi\n')
         mock.chmod(0o700)

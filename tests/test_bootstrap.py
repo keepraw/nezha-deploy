@@ -20,6 +20,13 @@ HOST = "monitor.example.org"
 
 # 仅在临时副本的 __main__ 入口前替换回环 API 和官方制品，保留实际交互和配置流程。
 API = '''
+# Simulate the image UID in an unprivileged test directory.
+DASHBOARD_ID = os.getuid()
+def check_id():
+    pass
+def mock_chown(path, uid, gid):
+    assert path == ROOT / "data" and uid == gid == DASHBOARD_ID
+os.chown = mock_chown
 current = "admin"
 def check_port():
     pass
@@ -130,6 +137,8 @@ class Bootstrap(unittest.TestCase):
                 src = src.replace(path, str(self.root) + path)
             return src
 
+        for db in ("passwd", "group"):
+            (self.root / "etc" / db).touch()
         launch = relocate((ROOT / "scripts/bootstrap.sh").read_text()).replace("EUID == 0", "1 == 1")
         for name in (".env.example", "compose.yaml", "scripts/install.sh", "scripts/backup.sh",
                      "scripts/dashboard.py", "scripts/install_agent.py"):
